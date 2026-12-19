@@ -1,0 +1,35 @@
+<div class="stat-card h-100 @AccentClass">
+    <div class="d-flex justify-content-between align-items-start">
+        <div class="stat-label">@Label</div>
+        @if (Icon is not null)
+        {
+            <div class="stat-icon-wrap">@Icon</div>
+        }
+    </div>
+
+    <div class="stat-value @ValueCssClass">@Value</div>
+
+    @if (!string.IsNullOrWhiteSpace(Subtitle))
+    {
+        <div class="stat-sub">@Subtitle</div>
+    }
+
+    @if (ProgressPercent.HasValue)
+    {
+        <div class="progress mt-3" style="height: 6px; border-radius: 999px; background-color: #e2e8f0;">
+            <div class="progress-bar" role="progressbar"
+                 style="width: @(Math.Clamp(ProgressPercent.Value, 0, 100))%; background: linear-gradient(90deg, #4f46e5, #6366f1); border-radius: 999px;"
+                 aria-valuenow="@ProgressPercent.Value" aria-valuemin="0" aria-valuemax="100"></div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Value { get; set; } = string.Empty;
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public string ValueCssClass { get; set; } = string.Empty;
+    [Parameter] public string AccentClass { get; set; } = string.Empty;
+    [Parameter] public int? ProgressPercent { get; set; }
+    [Parameter] public RenderFragment? Icon { get; set; }
+}

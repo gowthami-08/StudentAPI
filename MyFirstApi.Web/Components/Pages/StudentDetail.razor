@@ -1,0 +1,217 @@
+@page "/students/{Id:int}"
+@implements IDisposable
+@inject StudentApiClient ApiClient
+@inject AuthSessionService Session
+
+<PageTitle>Student GPA &amp; Grades - Student Management Portal</PageTitle>
+
+<div class="mb-3">
+    <a class="text-decoration-none small fw-semibold" href="/students">&larr; Back to Students</a>
+</div>
+
+@if (!Session.IsInitialized)
+{
+    <div class="surface-card text-center py-5 text-muted">Restoring session...</div>
+}
+else if (!Session.IsAuthenticated)
+{
+    <div class="surface-card text-center py-5">
+        <h5 class="fw-bold mb-2">Authentication Required</h5>
+        <p class="text-muted mb-3">Please sign in to inspect student grades and calculate GPA.</p>
+        <a class="btn btn-primary" href="/login">Sign In</a>
+    </div>
+}
+else if (_loading)
+{
+    <div class="surface-card text-center py-5 text-muted">Loading student profile &amp; GPA...</div>
+}
+else if (!string.IsNullOrWhiteSpace(_loadError))
+{
+    <div class="alert alert-danger">@_loadError</div>
+}
+else if (_student is not null)
+{
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="surface-card mb-4">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <div>
+                        <span class="text-muted small fw-semibold">Student #@_student.Id</span>
+                        <h3 class="fw-bold mb-0">@_student.Name</h3>
+                    </div>
+                    <span class="course-chip">@_student.Course</span>
+                </div>
+
+                <dl class="row mb-0 small">
+                    <dt class="col-4 text-muted">Email</dt>
+                    <dd class="col-8">@_student.Email</dd>
+
+                    <dt class="col-4 text-muted">Age</dt>
+                    <dd class="col-8">@_student.Age</dd>
+
+                    <dt class="col-4 text-muted">Phone</dt>
+                    <dd class="col-8">@_student.Phone</dd>
+                </dl>
+            </div>
+
+            <div class="surface-card">
+                <div class="stat-label mb-2">Academic GPA Summary</div>
+                <div class="d-flex align-items-baseline gap-3 mb-3">
+                    <span class="display-5 fw-bold text-primary">
+                        @(_gpa?.Gpa.HasValue == true ? _gpa.Gpa.Value.ToString("0.00") : "N/A")
+                    </span>
+                    <span class="text-muted small">/ 4.00 scale</span>
+                </div>
+
+                <div class="row g-2 text-center">
+                    <div class="col-6">
+                        <div class="p-2 rounded bg-light border">
+                            <div class="small text-muted">Courses Graded</div>
+                            <div class="fw-bold fs-5">@(_gpa?.GradeCount ?? 0)</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="p-2 rounded bg-light border">
+                            <div class="small text-muted">Total Credits</div>
+                            <div class="fw-bold fs-5">@(_gpa?.TotalCredits ?? 0)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="surface-card">
+                <h5 class="fw-bold mb-1">Add Course Grade</h5>
+                <p class="text-muted small mb-3">
+                    Recording a grade updates the student's weighted GPA immediately.
+                </p>
+
+                @if (!string.IsNullOrWhiteSpace(_gradeMessage))
+                {
+                    <div class="alert @(_gradeError ? "alert-danger" : "alert-success") py-2 small">
+                        @_gradeMessage
+                    </div>
+                }
+
+                <EditForm Model="_gradeModel" OnValidSubmit="SubmitGradeAsync">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Subject</label>
+                        <InputText class="form-control" @bind-Value="_gradeModel.Subject" placeholder="e.g., Data Structures" />
+                        <ValidationMessage For="() => _gradeModel.Subject" class="text-danger small" />
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Credits (1 - 10)</label>
+                            <InputNumber class="form-control" @bind-Value="_gradeModel.Credits" />
+                            <ValidationMessage For="() => _gradeModel.Credits" class="text-danger small" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Grade Point (0.0 - 4.0)</label>
+                            <InputNumber class="form-control" step="0.1" @bind-Value="_gradeModel.GradePoint" />
+                            <ValidationMessage For="() => _gradeModel.GradePoint" class="text-danger small" />
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary fw-semibold" disabled="@_submitting">
+                        @(_submitting ? "Saving Grade..." : "Add Grade & Recalculate GPA")
+                    </button>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private StudentDto? _student;
+    private GpaResponse? _gpa;
+    private AddGradeRequest _gradeModel = new();
+
+    private bool _loading = true;
+    private bool _loadedOnce;
+    private bool _submitting;
+    private string? _loadError;
+    private string? _gradeMessage;
+    private bool _gradeError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.OnChange += HandleSessionChange;
+        if (Session.IsInitialized && Session.IsAuthenticated)
+        {
+            await LoadDetailsAsync();
+        }
+    }
+
+    private async void HandleSessionChange()
+    {
+        await InvokeAsync(async () =>
+        {
+            if (Session.IsInitialized && Session.IsAuthenticated && !_loadedOnce)
+            {
+                await LoadDetailsAsync();
+            }
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadDetailsAsync()
+    {
+        _loadedOnce = true;
+        _loading = true;
+        _loadError = null;
+
+        var studentTask = ApiClient.GetStudentByIdAsync(Id);
+        var gpaTask = ApiClient.GetGpaAsync(Id);
+        await Task.WhenAll(studentTask, gpaTask);
+
+        _loading = false;
+
+        if (!studentTask.Result.Success || studentTask.Result.Data is null)
+        {
+            _loadError = studentTask.Result.ErrorMessage ?? "Student not found.";
+            return;
+        }
+
+        _student = studentTask.Result.Data;
+        _gpa = gpaTask.Result.Success ? gpaTask.Result.Data : null;
+    }
+
+    private async Task SubmitGradeAsync()
+    {
+        _submitting = true;
+        _gradeMessage = null;
+
+        var result = await ApiClient.AddGradeAsync(Id, _gradeModel);
+        _submitting = false;
+
+        if (result.Success)
+        {
+            _gradeError = false;
+            _gradeMessage = $"Added grade for '{_gradeModel.Subject}'.";
+            _gradeModel = new AddGradeRequest();
+
+            var gpaRes = await ApiClient.GetGpaAsync(Id);
+            if (gpaRes.Success)
+            {
+                _gpa = gpaRes.Data;
+            }
+        }
+        else
+        {
+            _gradeError = true;
+            _gradeMessage = result.ErrorMessage ?? "Could not add grade.";
+        }
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= HandleSessionChange;
+    }
+}

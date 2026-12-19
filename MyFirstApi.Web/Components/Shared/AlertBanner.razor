@@ -1,0 +1,28 @@
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="alert-banner @GetVariantClass()" role="alert">
+        <div class="d-flex align-items-center gap-2">
+            <span class="alert-dot"></span>
+            <span>@Message</span>
+        </div>
+        @if (Dismissible)
+        {
+            <button type="button" class="btn-close btn-close-sm" aria-label="Close" @onclick="OnDismiss"></button>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public string Variant { get; set; } = "info";
+    [Parameter] public bool Dismissible { get; set; } = true;
+    [Parameter] public EventCallback OnDismiss { get; set; }
+
+    private string GetVariantClass() => Variant.ToLowerInvariant() switch
+    {
+        "success" => "alert-banner-success",
+        "danger" or "error" => "alert-banner-danger",
+        "warning" => "alert-banner-warning",
+        _ => "alert-banner-info"
+    };
+}

@@ -1,0 +1,71 @@
+@page "/login"
+@inject StudentApiClient ApiClient
+@inject AuthSessionService Session
+@inject NavigationManager Nav
+
+<PageTitle>Sign In - Student Management Portal</PageTitle>
+
+<div class="auth-wrapper">
+    <div class="surface-card p-4">
+        <h2 class="fw-bold mb-1">Welcome Back</h2>
+        <p class="text-muted small mb-4">Sign in with your account to access student records and GPA tools.</p>
+
+        <AlertBanner Message="@_error" Variant="danger" OnDismiss="() => _error = null" />
+
+        <EditForm Model="_model" OnValidSubmit="HandleLoginAsync">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Email Address</label>
+                <InputText class="form-control" @bind-Value="_model.Email" placeholder="name@example.com" />
+                <ValidationMessage For="() => _model.Email" class="text-danger small" />
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label fw-semibold">Password</label>
+                <InputText type="password" class="form-control" @bind-Value="_model.Password" placeholder="Enter your password" />
+                <ValidationMessage For="() => _model.Password" class="text-danger small" />
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100 fw-semibold" disabled="@_submitting">
+                @(_submitting ? "Signing in..." : "Sign In")
+            </button>
+        </EditForm>
+
+        <div class="text-center mt-3 small text-muted">
+            New here? <a href="/register">Create an account</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    private readonly LoginRequest _model = new();
+    private string? _error;
+    private bool _submitting;
+
+    protected override void OnInitialized()
+    {
+        if (Session.IsAuthenticated)
+        {
+            Nav.NavigateTo("/students");
+        }
+    }
+
+    private async Task HandleLoginAsync()
+    {
+        _submitting = true;
+        _error = null;
+
+        var result = await ApiClient.LoginAsync(_model);
+        _submitting = false;
+
+        if (result.Success)
+        {
+            Nav.NavigateTo("/students");
+        }
+        else
+        {
+            _error = result.ErrorMessage ?? "Invalid email or password.";
+        }
+    }
+}

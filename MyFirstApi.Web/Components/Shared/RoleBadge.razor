@@ -1,0 +1,14 @@
+<span class="role-badge @GetBadgeClass(Role)">@(string.IsNullOrWhiteSpace(Role) ? "Guest" : Role)</span>
+
+@code {
+    [Parameter] public string? Role { get; set; }
+
+    private static string GetBadgeClass(string? role) =>
+        role?.ToLowerInvariant() switch
+        {
+            "admin" => "role-admin",
+            "teacher" => "role-teacher",
+            "student" => "role-student",
+            _ => "role-user"
+        };
+}

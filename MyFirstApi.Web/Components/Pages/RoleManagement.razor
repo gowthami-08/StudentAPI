@@ -1,0 +1,70 @@
+@page "/admin/roles"
+@inject StudentApiClient ApiClient
+@inject AuthSessionService Session
+
+<PageTitle>Role Management - Student Management Portal</PageTitle>
+
+<div class="mb-4">
+    <h2 class="fw-bold mb-1">User Role Management</h2>
+    <p class="text-muted small mb-0">Assign application roles (<code>Admin</code>, <code>Teacher</code>, <code>Student</code>, <code>User</code>) to registered users.</p>
+</div>
+
+@if (!Session.IsAdmin)
+{
+    <div class="alert alert-warning">
+        Administrator access is required to manage user roles.
+    </div>
+}
+else
+{
+    <div class="surface-card" style="max-width: 520px;">
+        @if (!string.IsNullOrWhiteSpace(_message))
+        {
+            <div class="alert @(_isError ? "alert-danger" : "alert-success") py-2 small">@_message</div>
+        }
+
+        <EditForm Model="_model" OnValidSubmit="SubmitRoleAsync">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold">User ID</label>
+                <InputNumber class="form-control" @bind-Value="_model.UserId" />
+                <ValidationMessage For="() => _model.UserId" class="text-danger small" />
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label fw-semibold">Target Role</label>
+                <InputSelect class="form-select" @bind-Value="_model.Role">
+                    <option value="Admin">Admin</option>
+                    <option value="Teacher">Teacher</option>
+                    <option value="Student">Student</option>
+                    <option value="User">User</option>
+                </InputSelect>
+                <ValidationMessage For="() => _model.Role" class="text-danger small" />
+            </div>
+
+            <button type="submit" class="btn btn-primary fw-semibold" disabled="@_saving">
+                @(_saving ? "Updating Role..." : "Update User Role")
+            </button>
+        </EditForm>
+    </div>
+}
+
+@code {
+    private readonly ChangeUserRoleRequest _model = new();
+    private bool _saving;
+    private string? _message;
+    private bool _isError;
+
+    private async Task SubmitRoleAsync()
+    {
+        _saving = true;
+        _message = null;
+
+        var res = await ApiClient.ChangeUserRoleAsync(_model.UserId, _model.Role);
+        _saving = false;
+
+        _isError = !res.Success;
+        _message = res.Success ? res.Data : res.ErrorMessage;
+    }
+}

@@ -1,0 +1,207 @@
+﻿@page "/"
+@implements IDisposable
+@inject StudentApiClient ApiClient
+@inject AuthSessionService Session
+
+<PageTitle>Dashboard - Student Management Portal</PageTitle>
+
+<div class="hero-card mb-4">
+    <div>
+        <div class="hero-eyebrow">Academic Management Platform</div>
+        <h1 class="hero-title">@(_schoolInfo?.ViaOptions.SchoolName ?? "Student Management Portal")</h1>
+        <p class="hero-subtitle">
+            Full-stack ASP.NET Core 8 Web API &amp; Blazor Server workspace for managing student records,
+            course grades, weighted GPA calculations, and role-based access control.
+        </p>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2">
+        @if (Session.IsAuthenticated)
+        {
+            <a class="btn btn-light fw-semibold px-3" href="/students">Manage Students</a>
+        }
+        else
+        {
+            <a class="btn btn-light fw-semibold px-3" href="/login">Sign In</a>
+            <a class="btn btn-outline-light fw-semibold px-3" href="/register">Create Account</a>
+        }
+    </div>
+</div>
+
+<AlertBanner Message="@_error" Variant="warning" OnDismiss="() => _error = null" />
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3 col-sm-6">
+        <StatCard Label="API Status"
+                  Value="@(_apiHealthy ? "Online" : (_isLoading ? "..." : "Offline"))"
+                  ValueCssClass="@(_apiHealthy ? "text-success" : (_isLoading ? "text-muted" : "text-danger"))"
+                  Subtitle="@($"Environment: {_schoolInfo?.Environment ?? "Unknown"}")">
+            <Icon>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
+                </svg>
+            </Icon>
+        </StatCard>
+    </div>
+
+    <div class="col-md-3 col-sm-6">
+        <StatCard Label="Enrollment Capacity"
+                  Value="@(_schoolInfo?.ViaOptions.MaxStudents.ToString() ?? "-")"
+                  Subtitle="Configured in SchoolSettings">
+            <Icon>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                    <path d="M2 17l10 5 10-5"></path>
+                    <path d="M2 12l10 5 10-5"></path>
+                </svg>
+            </Icon>
+        </StatCard>
+    </div>
+
+    <div class="col-md-3 col-sm-6">
+        <StatCard Label="Enrolled Students"
+                  Value="@(!Session.IsAuthenticated ? "Locked" : (_studentCount?.ToString() ?? "N/A"))"
+                  ValueCssClass="@(!Session.IsAuthenticated ? "text-muted fs-4" : "")"
+                  Subtitle="@(Session.IsAuthenticated ? $"Active role: {Session.Role}" : "Sign in to view count")"
+                  ProgressPercent="@CapacityPercent">
+            <Icon>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="9" cy="7" r="4"></circle>
+                </svg>
+            </Icon>
+        </StatCard>
+    </div>
+
+    <div class="col-md-3 col-sm-6">
+        <StatCard Label="Allowed Courses"
+                  Value="@((_schoolInfo?.ViaOptions.AllowedCourses.Count ?? 0).ToString())"
+                  Subtitle="Active academic programs">
+            <Icon>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+                </svg>
+            </Icon>
+        </StatCard>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="surface-card h-100">
+            <h5 class="fw-bold mb-3">Available Academic Programs</h5>
+            @if (_schoolInfo?.ViaOptions.AllowedCourses.Count > 0)
+            {
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    @foreach (var course in _schoolInfo.ViaOptions.AllowedCourses)
+                    {
+                        <span class="course-chip">@course</span>
+                    }
+                </div>
+            }
+            else
+            {
+                <p class="text-muted mb-3">No courses loaded from API configuration yet.</p>
+            }
+
+            <hr class="my-3" />
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 text-muted small">
+                <span>Support Contact: <strong>@(_schoolInfo?.ViaOptions.SupportEmail ?? "Not configured")</strong></span>
+                <span>API Endpoint: <code>@ApiClient.BaseUrl</code></span>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="surface-card h-100">
+            <h5 class="fw-bold mb-3">Quick Actions</h5>
+            <div class="d-grid gap-2">
+                <a class="btn btn-outline-primary text-start fw-medium" href="/students">
+                    Browse Student Directory &amp; Search
+                </a>
+                @if (Session.IsAdmin)
+                {
+                    <a class="btn btn-outline-dark text-start fw-medium" href="/admin/roles">
+                        Manage User Roles (Admin)
+                    </a>
+                }
+                <a class="btn btn-outline-secondary text-start fw-medium" href="@($"{ApiClient.BaseUrl}/swagger")" target="_blank" rel="noopener noreferrer">
+                    Open Swagger / OpenAPI Explorer
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private SchoolInfoResponse? _schoolInfo;
+    private int? _studentCount;
+    private bool _apiHealthy;
+    private bool _isLoading = true;
+    private string? _error;
+
+    private int? CapacityPercent =>
+        _studentCount.HasValue && _schoolInfo?.ViaOptions.MaxStudents > 0
+            ? (int)Math.Round((double)_studentCount.Value / _schoolInfo.ViaOptions.MaxStudents * 100)
+            : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.OnChange += HandleSessionChange;
+        await LoadDashboardAsync();
+    }
+
+    private async void HandleSessionChange()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadStudentCountAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        _isLoading = true;
+        _error = null;
+
+        var healthTask = ApiClient.CheckHealthAsync();
+        var infoTask = ApiClient.GetSchoolInfoAsync();
+        await Task.WhenAll(healthTask, infoTask);
+
+        _apiHealthy = healthTask.Result.Success;
+
+        if (infoTask.Result.Success)
+        {
+            _schoolInfo = infoTask.Result.Data;
+        }
+        else
+        {
+            _error = infoTask.Result.ErrorMessage ?? "Could not load school configuration from the API.";
+        }
+
+        await LoadStudentCountAsync();
+        _isLoading = false;
+    }
+
+    private async Task LoadStudentCountAsync()
+    {
+        if (!Session.CanViewStudents)
+        {
+            _studentCount = null;
+            return;
+        }
+
+        var studentsResult = await ApiClient.GetStudentsAsync();
+        if (studentsResult.Success && studentsResult.Data is not null)
+        {
+            _studentCount = studentsResult.Data.Count;
+        }
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= HandleSessionChange;
+    }
+}

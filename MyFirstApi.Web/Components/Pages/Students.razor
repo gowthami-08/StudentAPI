@@ -1,0 +1,499 @@
+@page "/students"
+@implements IDisposable
+@inject StudentApiClient ApiClient
+@inject AuthSessionService Session
+
+<PageTitle>Students - Student Management Portal</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h2 class="fw-bold mb-1">Student Directory</h2>
+        <p class="text-muted small mb-0">
+            Search, sort, paginate, and manage enrolled students and academic GPA records.
+        </p>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="btn-group btn-group-sm" role="group" aria-label="API version">
+            <button class="btn @(!_useV2 ? "btn-primary" : "btn-outline-primary")" @onclick="() => SwitchApiVersionAsync(false)">
+                Standard API
+            </button>
+            <button class="btn @(_useV2 ? "btn-primary" : "btn-outline-primary")" @onclick="() => SwitchApiVersionAsync(true)">
+                API v2
+            </button>
+        </div>
+
+        @if (Session.IsAdmin)
+        {
+            <button class="btn btn-primary btn-sm fw-semibold" @onclick="OpenCreateModal">
+                + Add Student
+            </button>
+        }
+    </div>
+</div>
+
+@if (!Session.IsInitialized)
+{
+    <div class="surface-card text-center py-5 text-muted">Restoring session...</div>
+}
+else if (!Session.IsAuthenticated)
+{
+    <div class="surface-card text-center py-5">
+        <h5 class="fw-bold mb-2">Authentication Required</h5>
+        <p class="text-muted mb-3">Sign in with your account to browse students, inspect grades, and calculate GPAs.</p>
+        <div class="d-flex justify-content-center gap-2">
+            <a class="btn btn-primary" href="/login">Sign In</a>
+            <a class="btn btn-outline-secondary" href="/register">Register</a>
+        </div>
+    </div>
+}
+else if (!Session.CanViewStudents)
+{
+    <AlertBanner Variant="warning"
+                 Dismissible="false"
+                 Message="@($"Your current role ({Session.Role}) does not have permission to view the student list. Ask an Administrator to assign the User or Admin role.")" />
+}
+else
+{
+    <AlertBanner Message="@_bannerMessage"
+                 Variant="@(_bannerIsError ? "danger" : "success")"
+                 OnDismiss="() => _bannerMessage = null" />
+
+    <div class="surface-card mb-4">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-5">
+                <input class="form-control"
+                       placeholder="Search by name, email, or course..."
+                       value="@_search"
+                       @oninput="OnSearchInput" />
+            </div>
+
+            <div class="col-md-4">
+                <div class="input-group">
+                    <input class="form-control"
+                           placeholder="Exact email lookup..."
+                           @bind="_exactEmailLookup" />
+                    <button class="btn btn-outline-secondary" @onclick="LookupByEmailAsync">Find</button>
+                </div>
+            </div>
+
+            <div class="col-md-3 d-flex justify-content-md-end gap-2">
+                <select class="form-select form-select-sm w-auto" @onchange="OnPageSizeChanged">
+                    <option value="5" selected="@(_pageSize == 5)">5 / page</option>
+                    <option value="10" selected="@(_pageSize == 10)">10 / page</option>
+                    <option value="20" selected="@(_pageSize == 20)">20 / page</option>
+                </select>
+                <button class="btn btn-outline-secondary btn-sm" @onclick="LoadStudentsAsync">Refresh</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="surface-card p-0 overflow-hidden">
+        @if (_loading)
+        {
+            <div class="text-center py-5 text-muted">Loading students...</div>
+        }
+        else if (PagedStudents.Count == 0)
+        {
+            <div class="text-center py-5">
+                <p class="text-muted mb-2">No students match the current filter.</p>
+                @if (!string.IsNullOrWhiteSpace(_search))
+                {
+                    <button class="btn btn-sm btn-outline-primary" @onclick="ClearSearch">Clear Search</button>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3"><button class="sort-btn" @onclick='() => ToggleSort("id")'>ID @SortArrow("id")</button></th>
+                            <th><button class="sort-btn" @onclick='() => ToggleSort("name")'>Student @SortArrow("name")</button></th>
+                            <th><button class="sort-btn" @onclick='() => ToggleSort("email")'>Email @SortArrow("email")</button></th>
+                            <th><button class="sort-btn" @onclick='() => ToggleSort("age")'>Age @SortArrow("age")</button></th>
+                            <th><button class="sort-btn" @onclick='() => ToggleSort("course")'>Course @SortArrow("course")</button></th>
+                            <th>Phone</th>
+                            <th class="text-end pe-3">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var student in PagedStudents)
+                        {
+                            <tr>
+                                <td class="ps-3 text-muted fw-semibold">#@student.Id</td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="student-avatar">@GetInitials(student.Name)</span>
+                                        <span class="fw-semibold">@student.Name</span>
+                                    </div>
+                                </td>
+                                <td>@student.Email</td>
+                                <td>@student.Age</td>
+                                <td><span class="course-chip py-1 px-2" style="font-size: 0.78rem;">@student.Course</span></td>
+                                <td class="text-muted">@student.Phone</td>
+                                <td class="text-end pe-3">
+                                    <div class="d-inline-flex gap-1">
+                                        <a class="btn btn-sm btn-outline-primary" href="/students/@student.Id">
+                                            Grades &amp; GPA
+                                        </a>
+                                        @if (Session.IsAdmin)
+                                        {
+                                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => OpenEditModal(student)">
+                                                Edit
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => ConfirmDelete(student)">
+                                                Delete
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center px-3 py-2 border-top bg-light small text-muted">
+                <span>
+                    Showing @((_pageNumber - 1) * _pageSize + 1)-@Math.Min(_pageNumber * _pageSize, FilteredStudents.Count)
+                    of @FilteredStudents.Count student(s)
+                    @if (_useV2)
+                    {
+                        <span class="ms-2 badge text-bg-primary">API v2</span>
+                    }
+                </span>
+
+                <div class="btn-group btn-group-sm">
+                    <button class="btn btn-outline-secondary" disabled="@(_pageNumber <= 1)" @onclick="PrevPage">
+                        Previous
+                    </button>
+                    <button class="btn btn-outline-secondary" disabled="@(_pageNumber >= TotalPages)" @onclick="NextPage">
+                        Next
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<StudentFormModal IsOpen="_showFormModal"
+                  StudentId="_editingStudentId"
+                  Model="_formModel"
+                  AllowedCourses="_allowedCourses"
+                  ErrorMessage="@_modalError"
+                  IsSaving="_saving"
+                  OnSubmit="SaveStudentAsync"
+                  OnCancel="CloseFormModal" />
+
+<ConfirmDialog IsOpen="@(_deletingStudent is not null)"
+               Title="Delete Student"
+               Message="@(_deletingStudent is null ? "" : $"Are you sure you want to delete {_deletingStudent.Name} ({_deletingStudent.Email})? This action cannot be undone.")"
+               ConfirmText="Delete Student"
+               IsBusy="_saving"
+               OnConfirm="ExecuteDeleteAsync"
+               OnCancel="() => _deletingStudent = null" />
+
+@code {
+    private List<StudentDto> _students = new();
+    private List<string> _allowedCourses = new();
+    private bool _loading;
+    private bool _useV2;
+    private bool _loadedOnce;
+
+    private string _search = string.Empty;
+    private string _exactEmailLookup = string.Empty;
+    private string _sortBy = "id";
+    private bool _sortDesc;
+    private int _pageNumber = 1;
+    private int _pageSize = 10;
+
+    private string? _bannerMessage;
+    private bool _bannerIsError;
+
+    private bool _showFormModal;
+    private int? _editingStudentId;
+    private StudentFormModel _formModel = new();
+    private string? _modalError;
+    private bool _saving;
+
+    private StudentDto? _deletingStudent;
+
+    private List<StudentDto> FilteredStudents
+    {
+        get
+        {
+            IEnumerable<StudentDto> query = _students;
+
+            if (!string.IsNullOrWhiteSpace(_search))
+            {
+                var term = _search.Trim();
+                query = query.Where(s =>
+                    s.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    s.Email.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    s.Course.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }
+
+            query = (_sortBy, _sortDesc) switch
+            {
+                ("name", false) => query.OrderBy(s => s.Name),
+                ("name", true) => query.OrderByDescending(s => s.Name),
+                ("email", false) => query.OrderBy(s => s.Email),
+                ("email", true) => query.OrderByDescending(s => s.Email),
+                ("age", false) => query.OrderBy(s => s.Age),
+                ("age", true) => query.OrderByDescending(s => s.Age),
+                ("course", false) => query.OrderBy(s => s.Course),
+                ("course", true) => query.OrderByDescending(s => s.Course),
+                (_, true) => query.OrderByDescending(s => s.Id),
+                _ => query.OrderBy(s => s.Id)
+            };
+
+            return query.ToList();
+        }
+    }
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling((double)FilteredStudents.Count / _pageSize));
+
+    private List<StudentDto> PagedStudents =>
+        FilteredStudents
+            .Skip((_pageNumber - 1) * _pageSize)
+            .Take(_pageSize)
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.OnChange += HandleSessionChange;
+        if (Session.IsInitialized && Session.CanViewStudents)
+        {
+            await InitializePageDataAsync();
+        }
+    }
+
+    private async void HandleSessionChange()
+    {
+        await InvokeAsync(async () =>
+        {
+            if (Session.IsInitialized && Session.CanViewStudents && !_loadedOnce)
+            {
+                await InitializePageDataAsync();
+            }
+            StateHasChanged();
+        });
+    }
+
+    private async Task InitializePageDataAsync()
+    {
+        _loadedOnce = true;
+        var info = await ApiClient.GetSchoolInfoAsync();
+        if (info.Success && info.Data is not null)
+        {
+            _allowedCourses = info.Data.ViaOptions.AllowedCourses;
+        }
+        await LoadStudentsAsync();
+    }
+
+    private async Task LoadStudentsAsync()
+    {
+        _loading = true;
+        var result = await ApiClient.GetStudentsAsync(_useV2);
+        _loading = false;
+
+        if (result.Success && result.Data is not null)
+        {
+            _students = result.Data;
+            _pageNumber = Math.Clamp(_pageNumber, 1, TotalPages);
+        }
+        else
+        {
+            SetBanner(result.ErrorMessage ?? "Failed to load students.", isError: true);
+        }
+    }
+
+    private async Task SwitchApiVersionAsync(bool useV2)
+    {
+        _useV2 = useV2;
+        await LoadStudentsAsync();
+    }
+
+    private async Task LookupByEmailAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_exactEmailLookup))
+        {
+            await LoadStudentsAsync();
+            return;
+        }
+
+        _loading = true;
+        var result = await ApiClient.GetStudentByEmailAsync(_exactEmailLookup.Trim());
+        _loading = false;
+
+        if (result.Success && result.Data is not null)
+        {
+            _students = new List<StudentDto> { result.Data };
+            _search = string.Empty;
+            _pageNumber = 1;
+            SetBanner($"Found student matching {_exactEmailLookup.Trim()}.", isError: false);
+        }
+        else
+        {
+            SetBanner(result.ErrorMessage ?? "Student not found.", isError: true);
+        }
+    }
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? string.Empty;
+        _pageNumber = 1;
+    }
+
+    private void ClearSearch()
+    {
+        _search = string.Empty;
+        _pageNumber = 1;
+    }
+
+    private void OnPageSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var size))
+        {
+            _pageSize = size;
+            _pageNumber = 1;
+        }
+    }
+
+    private void ToggleSort(string column)
+    {
+        if (_sortBy == column)
+        {
+            _sortDesc = !_sortDesc;
+        }
+        else
+        {
+            _sortBy = column;
+            _sortDesc = false;
+        }
+    }
+
+    private string SortArrow(string column) =>
+        _sortBy == column ? (_sortDesc ? "▼" : "▲") : string.Empty;
+
+    private void PrevPage() => _pageNumber = Math.Max(1, _pageNumber - 1);
+    private void NextPage() => _pageNumber = Math.Min(TotalPages, _pageNumber + 1);
+
+    private void OpenCreateModal()
+    {
+        _editingStudentId = null;
+        _formModel = new StudentFormModel
+        {
+            Course = _allowedCourses.FirstOrDefault() ?? string.Empty
+        };
+        _modalError = null;
+        _showFormModal = true;
+    }
+
+    private void OpenEditModal(StudentDto student)
+    {
+        _editingStudentId = student.Id;
+        _formModel = new StudentFormModel
+        {
+            Name = student.Name,
+            Email = student.Email,
+            Age = student.Age,
+            Course = student.Course,
+            Phone = student.Phone,
+            InitialGradePoint = student.GradePoints.FirstOrDefault(3.5)
+        };
+        _modalError = null;
+        _showFormModal = true;
+    }
+
+    private void CloseFormModal() => _showFormModal = false;
+
+    private async Task SaveStudentAsync()
+    {
+        _saving = true;
+        _modalError = null;
+
+        if (_editingStudentId.HasValue)
+        {
+            var res = await ApiClient.UpdateStudentAsync(_editingStudentId.Value, _formModel);
+            _saving = false;
+            if (res.Success)
+            {
+                _showFormModal = false;
+                SetBanner($"Student #{_editingStudentId.Value} updated successfully.", isError: false);
+                await LoadStudentsAsync();
+            }
+            else
+            {
+                _modalError = res.ErrorMessage;
+            }
+        }
+        else
+        {
+            var res = await ApiClient.CreateStudentAsync(_formModel);
+            _saving = false;
+            if (res.Success && res.Data is not null)
+            {
+                _showFormModal = false;
+                SetBanner($"Student '{res.Data.Name}' created successfully.", isError: false);
+                await LoadStudentsAsync();
+            }
+            else
+            {
+                _modalError = res.ErrorMessage;
+            }
+        }
+    }
+
+    private void ConfirmDelete(StudentDto student) => _deletingStudent = student;
+
+    private async Task ExecuteDeleteAsync()
+    {
+        if (_deletingStudent is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        var res = await ApiClient.DeleteStudentAsync(_deletingStudent.Id);
+        _saving = false;
+
+        if (res.Success)
+        {
+            var deletedName = _deletingStudent.Name;
+            _deletingStudent = null;
+            SetBanner($"Deleted student '{deletedName}'.", isError: false);
+            await LoadStudentsAsync();
+        }
+        else
+        {
+            _deletingStudent = null;
+            SetBanner(res.ErrorMessage ?? "Failed to delete student.", isError: true);
+        }
+    }
+
+    private void SetBanner(string message, bool isError)
+    {
+        _bannerMessage = message;
+        _bannerIsError = isError;
+    }
+
+    private static string GetInitials(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "S";
+        }
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2
+            ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}"
+            : char.ToUpperInvariant(parts[0][0]).ToString();
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= HandleSessionChange;
+    }
+}

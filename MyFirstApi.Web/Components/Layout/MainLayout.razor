@@ -1,0 +1,92 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthSessionService Session
+@inject StudentApiClient ApiClient
+@inject NavigationManager Nav
+
+<div class="portal-shell">
+    <aside class="portal-sidebar">
+        <NavMenu />
+    </aside>
+
+    <div class="portal-main">
+        <header class="portal-topbar">
+            <div class="topbar-left">
+                <span class="topbar-badge">ASP.NET Core 8 + Blazor</span>
+                <a class="topbar-link" href="@($"{ApiClient.BaseUrl}/swagger")" target="_blank" rel="noopener noreferrer">
+                    Swagger API Docs
+                </a>
+            </div>
+
+            <div class="topbar-right">
+                @if (Session.IsAuthenticated)
+                {
+                    <div class="user-pill">
+                        <span class="user-avatar">@GetInitials(Session.UserName)</span>
+                        <div class="user-meta">
+                            <span class="user-name">@Session.UserName</span>
+                            <RoleBadge Role="@Session.Role" />
+                        </div>
+                    </div>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="SignOutAsync">Sign Out</button>
+                }
+                else
+                {
+                    <a class="btn btn-sm btn-outline-primary" href="/login">Sign In</a>
+                    <a class="btn btn-sm btn-primary fw-semibold" href="/register">Register</a>
+                }
+            </div>
+        </header>
+
+        <main class="portal-content">
+            @Body
+        </main>
+    </div>
+</div>
+
+<div id="blazor-error-ui">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">x</a>
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Session.OnChange += HandleSessionChange;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Session.InitializeAsync();
+        }
+    }
+
+    private void HandleSessionChange() => InvokeAsync(StateHasChanged);
+
+    private async Task SignOutAsync()
+    {
+        await Session.ClearSessionAsync();
+        Nav.NavigateTo("/login");
+    }
+
+    private static string GetInitials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "U";
+        }
+
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2
+            ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}"
+            : char.ToUpperInvariant(parts[0][0]).ToString();
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= HandleSessionChange;
+    }
+}

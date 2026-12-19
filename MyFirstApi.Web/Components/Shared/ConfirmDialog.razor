@@ -1,0 +1,27 @@
+@if (IsOpen)
+{
+    <div class="modal-backdrop-custom" @onclick="HandleBackdropClick">
+        <div class="modal-panel" style="max-width: 440px;" @onclick:stopPropagation="true">
+            <h5 class="fw-bold mb-2">@Title</h5>
+            <p class="text-muted mb-4">@Message</p>
+            <div class="d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-outline-secondary" disabled="@IsBusy" @onclick="OnCancel">Cancel</button>
+                <button type="button" class="btn btn-danger fw-semibold" disabled="@IsBusy" @onclick="OnConfirm">
+                    @(IsBusy ? "Deleting..." : ConfirmText)
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public string Title { get; set; } = "Confirm Action";
+    [Parameter] public string Message { get; set; } = string.Empty;
+    [Parameter] public string ConfirmText { get; set; } = "Confirm";
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private Task HandleBackdropClick() => IsBusy ? Task.CompletedTask : OnCancel.InvokeAsync();
+}
